@@ -1,7 +1,11 @@
 package xyz.numbar.mixin.client;
 
+import com.llamalad7.mixinextras.expression.Definition;
+import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -177,10 +181,13 @@ public abstract class InGameHudMixin {
 
 	@ModifyExpressionValue(at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/PlayerEntity;isSubmergedIn(Lnet/minecraft/registry/tag/TagKey;)Z"), method = "renderStatusBars")
 	private boolean renderAirBubbles(
-			boolean inWater, @Local(argsOnly = true) DrawContext context, @Local PlayerEntity player, @Local(ordinal = 3) int right, @Local(ordinal = 4) int top, @Local(ordinal = 11) int maxAir, @Local(ordinal = 12) int clampedAir
+			boolean inWater, @Local(argsOnly = true) DrawContext context, @Local(ordinal = 3) int right, @Local(ordinal = 4) int top, @Local(ordinal = 11) int maxAir, @Local(ordinal = 12) int air, @Share("cancel") LocalBooleanRef cancel
 	) {
 		DisplaySettings breathSettings = NumbarConfig.get().breathSettings;
 		if (!breathSettings.enabled) { return inWater; }
+		cancel.set(true);
+
+		int clampedAir = Math.max(air, 0);
 
 		if (inWater || clampedAir < maxAir) {
 			String formattedText = "   %d/%d".formatted(clampedAir, maxAir);
@@ -189,23 +196,32 @@ public abstract class InGameHudMixin {
 			TextRenderer textRenderer = this.getTextRenderer();
 
 			int left = right - STATUS_BAR_WIDTH;
-			top += STATUS_BAR_HEIGHT;
+			top -= STATUS_BAR_HEIGHT;
 
 			NumbarGUIHelper.drawAnchoredText(
-					context, textRenderer, text, left, top,
+					context, textRenderer, text, left, top - 1,
 					STATUS_BAR_WIDTH, STATUS_BAR_HEIGHT, 0xFFFFFFFF, breathSettings
 			);
 
 			int textWidth = textRenderer.getWidth(text);
 
 			Vector2i anchor = breathSettings.displayCorner.getPosition(
-					left, top, STATUS_BAR_WIDTH - textWidth, STATUS_BAR_HEIGHT - textRenderer.fontHeight
+					left, top - 1, STATUS_BAR_WIDTH - textWidth, STATUS_BAR_HEIGHT - textRenderer.fontHeight
 			);
 
 			context.drawGuiTexture(AIR_TEXTURE, anchor.x, anchor.y, 9, 9);
 		}
 
+		cancel.set(true);
 		return false;
+	}
+
+	@Definition(id = "u", local = @Local(type = int.class, ordinal = 11))
+	@Definition(id = "v", local = @Local(type = int.class, ordinal = 12))
+	@Expression("v < u")
+	@ModifyExpressionValue(at = @At("MIXINEXTRAS:EXPRESSION"), method = "renderStatusBars")
+	private boolean cancelAirBubbles(boolean original, @Share("cancel") LocalBooleanRef cancel) {
+		return !cancel.get() && original;
 	}
 
 	@Inject(at = @At("HEAD"), method = "renderExperienceLevel(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V")
