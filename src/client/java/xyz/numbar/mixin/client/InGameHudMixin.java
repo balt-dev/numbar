@@ -1,5 +1,6 @@
 package xyz.numbar.mixin.client;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -10,7 +11,6 @@ import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.HungerManager;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
@@ -84,8 +84,6 @@ public abstract class InGameHudMixin {
 	private int alignHearts(int originalPValue) {
 		return NumbarConfig.get().healthSettings.enabled ? 1 : originalPValue;
 	}
-
-	private static final Identifier VEHICLE_FULL_HEART_TEXTURE = Identifier.ofVanilla("hud/heart/vehicle_full");
 
 	@Inject(at = @At("HEAD"), method = "renderHealthBar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/entity/player/PlayerEntity;IIIIFIIIZ)V", cancellable = true)
 	private void renderHealthBar(
@@ -177,18 +175,12 @@ public abstract class InGameHudMixin {
 
 	@Shadow @Final private static Identifier AIR_TEXTURE;
 
-	@Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/util/profiler/Profiler;swap(Ljava/lang/String;)V", ordinal = 2, shift = At.Shift.AFTER), method = "renderStatusBars", cancellable = true)
-	private void renderAirBubbles(
-			DrawContext context, CallbackInfo ci, @Local PlayerEntity player, @Local(ordinal = 3) int right, @Local(ordinal = 4) int top
+	@ModifyExpressionValue(at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/PlayerEntity;isSubmergedIn(Lnet/minecraft/registry/tag/TagKey;)Z"), method = "renderStatusBars")
+	private boolean renderAirBubbles(
+			boolean inWater, @Local(argsOnly = true) DrawContext context, @Local PlayerEntity player, @Local(ordinal = 3) int right, @Local(ordinal = 4) int top, @Local(ordinal = 11) int maxAir, @Local(ordinal = 12) int clampedAir
 	) {
 		DisplaySettings breathSettings = NumbarConfig.get().breathSettings;
-		if (!breathSettings.enabled) { return; }
-		ci.cancel();
-
-		int air = player.getAir();
-		int maxAir = player.getMaxAir();
-		int clampedAir = Math.clamp(air, 0, maxAir);
-		boolean inWater = player.isSubmergedIn(FluidTags.WATER);
+		if (!breathSettings.enabled) { return inWater; }
 
 		if (inWater || clampedAir < maxAir) {
 			String formattedText = "   %d/%d".formatted(clampedAir, maxAir);
@@ -212,9 +204,11 @@ public abstract class InGameHudMixin {
 
 			context.drawGuiTexture(AIR_TEXTURE, anchor.x, anchor.y, 9, 9);
 		}
+
+		return false;
 	}
 
-	@Inject(at = @At("HEAD"), method = "Lnet/minecraft/client/gui/hud/InGameHud;renderExperienceLevel(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V")
+	@Inject(at = @At("HEAD"), method = "renderExperienceLevel(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V")
 	private static void drawXPPoints(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
 		int XP_BAR_WIDTH = 182;
 		int XP_BAR_HEIGHT = 5;
