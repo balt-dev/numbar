@@ -2,11 +2,11 @@
 	"required": true,
 	"package": "xyz.numbar.mixin.client",
 	"compatibilityLevel": "JAVA_21",
+	"mixinextras": { "minVersion": "0.5.0" },
 	"client": [
-		"DrawContextMixin",
 		"BossbarMixin",
+		"DrawContextMixin",
 		"InGameHudMixin",
-		"BarMixin",
 		"PlayerListHudMixin"
 	],
 	"injectors": {
