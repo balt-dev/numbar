@@ -183,6 +183,7 @@ public abstract class InGameHudMixin {
 	private boolean renderAirBubbles(
 			boolean inWater, @Local(argsOnly = true) DrawContext context, @Local(ordinal = 3) int right, @Local(ordinal = 4) int top, @Local(ordinal = 11) int maxAir, @Local(ordinal = 12) int air, @Share("cancel") LocalBooleanRef cancel
 	) {
+		cancel.set(false);
 		DisplaySettings breathSettings = NumbarConfig.get().breathSettings;
 		if (!breathSettings.enabled) { return inWater; }
 		cancel.set(true);
@@ -212,7 +213,6 @@ public abstract class InGameHudMixin {
 			context.drawGuiTexture(AIR_TEXTURE, anchor.x, anchor.y, 9, 9);
 		}
 
-		cancel.set(true);
 		return false;
 	}
 
