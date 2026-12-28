@@ -1,14 +1,12 @@
 package xyz.numbar.mixin.client;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.InGameHud;
 import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.HungerManager;
 import net.minecraft.entity.player.PlayerEntity;
@@ -16,7 +14,6 @@ import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.profiler.Profilers;
 import org.joml.Vector2i;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
@@ -33,17 +30,18 @@ import xyz.numbar.config.NumbarConfig;
 
 
 @Mixin(InGameHud.class)
-public class InGameHudMixin {
+public abstract class InGameHudMixin {
 	@Shadow @Final private static Identifier FOOD_FULL_TEXTURE;
 	@Shadow @Final private static Identifier FOOD_FULL_HUNGER_TEXTURE;
 	@Shadow @Final private static Identifier FOOD_EMPTY_TEXTURE;
+	@Shadow public abstract TextRenderer getTextRenderer();
 
 	@Unique
 	private static final int STATUS_BAR_WIDTH = 80;
 	@Unique
 	private static final int STATUS_BAR_HEIGHT = 9;
 
-	private static final Identifier ARMOR_FULL_TEXTURE = Identifier.ofVanilla("hud/armor_full");
+	@Shadow @Final private static Identifier ARMOR_FULL_TEXTURE;
 
 	@Inject(at = @At("HEAD"), method = "renderArmor(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/entity/player/PlayerEntity;IIII)V", cancellable = true)
 	private static void drawArmor(DrawContext context, PlayerEntity player, int y, int rowOffset, int lineHeight, int x, CallbackInfo ci) {
@@ -60,7 +58,7 @@ public class InGameHudMixin {
 			TextRenderer textRenderer = MinecraftClient.getInstance().textRenderer;
 
 			NumbarGUIHelper.drawAnchoredText(
-				context, MinecraftClient.getInstance().textRenderer, Text.literal(formattedText), x, yOffset,
+				context, textRenderer, Text.literal(formattedText), x, yOffset,
 				STATUS_BAR_WIDTH, STATUS_BAR_HEIGHT, 0xFFC0C0C0, armorSettings
 			);
 
@@ -74,7 +72,7 @@ public class InGameHudMixin {
 					x, yOffset - 1, STATUS_BAR_WIDTH - textWidth, STATUS_BAR_HEIGHT - textHeight
 			);
 
-			context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, ARMOR_FULL_TEXTURE, anchor.x, anchor.y, 9, 9);
+			context.drawGuiTexture(ARMOR_FULL_TEXTURE, anchor.x, anchor.y, 9, 9);
 		}
 	}
 
@@ -108,7 +106,7 @@ public class InGameHudMixin {
 			text = text.copy().append(absText);
 		}
 
-		TextRenderer textRenderer = MinecraftClient.getInstance().textRenderer;
+		TextRenderer textRenderer = this.getTextRenderer();
 
 		NumbarGUIHelper.drawAnchoredText(
 				context, textRenderer, text, x, y,
@@ -155,7 +153,7 @@ public class InGameHudMixin {
 		String formattedText = "   %d/%d (%d)".formatted(foodLevel, (int) 20, saturationLevel);
 		Text text = Text.literal(formattedText).formatted();
 
-		TextRenderer textRenderer = MinecraftClient.getInstance().textRenderer;
+		TextRenderer textRenderer = this.getTextRenderer();
 
 		int left = right - STATUS_BAR_WIDTH;
 
@@ -173,16 +171,15 @@ public class InGameHudMixin {
 			x, y, STATUS_BAR_WIDTH - textWidth, STATUS_BAR_HEIGHT - textRenderer.fontHeight
 		);
 
-		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, FOOD_EMPTY_TEXTURE, anchor.x, anchor.y, 9, 9);
-		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, drawnTexture, anchor.x, anchor.y, 9, 9);
+		context.drawGuiTexture(FOOD_EMPTY_TEXTURE, anchor.x, anchor.y, 9, 9);
+		context.drawGuiTexture(drawnTexture, anchor.x, anchor.y, 9, 9);
 	}
 
-	@Unique
-	private static final Identifier AIR_TEXTURE = Identifier.ofVanilla("hud/air");
+	@Shadow @Final private static Identifier AIR_TEXTURE;
 
-	@Inject(at = @At("HEAD"), method = "renderAirBubbles(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/entity/player/PlayerEntity;III)V", cancellable = true)
+	@Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/util/profiler/Profiler;swap(Ljava/lang/String;)V", ordinal = 2, shift = At.Shift.AFTER), method = "renderStatusBars", cancellable = true)
 	private void renderAirBubbles(
-			DrawContext context, PlayerEntity player, int heartCount, int top, int right, CallbackInfo ci
+			DrawContext context, CallbackInfo ci, @Local PlayerEntity player, @Local(ordinal = 3) int right, @Local(ordinal = 4) int top
 	) {
 		DisplaySettings breathSettings = NumbarConfig.get().breathSettings;
 		if (!breathSettings.enabled) { return; }
@@ -197,7 +194,7 @@ public class InGameHudMixin {
 			String formattedText = "   %d/%d".formatted(clampedAir, maxAir);
 			Text text = Text.literal(formattedText).formatted();
 
-			TextRenderer textRenderer = MinecraftClient.getInstance().textRenderer;
+			TextRenderer textRenderer = this.getTextRenderer();
 
 			int left = right - STATUS_BAR_WIDTH;
 			top += STATUS_BAR_HEIGHT;
@@ -213,7 +210,36 @@ public class InGameHudMixin {
 					left, top, STATUS_BAR_WIDTH - textWidth, STATUS_BAR_HEIGHT - textRenderer.fontHeight
 			);
 
-			context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, AIR_TEXTURE, anchor.x, anchor.y, 9, 9);
+			context.drawGuiTexture(AIR_TEXTURE, anchor.x, anchor.y, 9, 9);
+		}
+	}
+
+	@Inject(at = @At("HEAD"), method = "Lnet/minecraft/client/gui/hud/InGameHud;renderExperienceLevel(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V")
+	private static void drawXPPoints(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+		int XP_BAR_WIDTH = 182;
+		int XP_BAR_HEIGHT = 5;
+
+		MinecraftClient client = MinecraftClient.getInstance();
+		ClientPlayerEntity player = client.player;
+		if (client.interactionManager.hasExperienceBar() && player.experienceLevel > 0) {
+			int x = (context.getScaledWindowWidth() - (XP_BAR_WIDTH - 2)) / 2;
+			int y = context.getScaledWindowHeight() - 31;
+
+			DisplaySettings newSettings = NumbarConfig.get().xpSettings.copy();
+			boolean border = newSettings.hasShadow;
+			newSettings.hasShadow = false;
+			String formattedText = "%d / %d".formatted((int) Math.floor(player.experienceProgress * player.getNextLevelExperience()), player.getNextLevelExperience());
+			Text text = Text.literal(formattedText);
+			if (border) {
+				NumbarGUIHelper.drawAnchoredText(context, client.textRenderer, text, x-1, y, XP_BAR_WIDTH, XP_BAR_HEIGHT, 0xFF000000, newSettings);
+				NumbarGUIHelper.drawAnchoredText(context, client.textRenderer, text, x+1, y, XP_BAR_WIDTH, XP_BAR_HEIGHT, 0xFF000000, newSettings);
+				NumbarGUIHelper.drawAnchoredText(context, client.textRenderer, text, x, y-1, XP_BAR_WIDTH, XP_BAR_HEIGHT, 0xFF000000, newSettings);
+				NumbarGUIHelper.drawAnchoredText(context, client.textRenderer, text, x, y+1, XP_BAR_WIDTH, XP_BAR_HEIGHT, 0xFF000000, newSettings);
+			}
+
+			NumbarGUIHelper.drawAnchoredText(
+					context, client.textRenderer, text, x, y, XP_BAR_WIDTH, XP_BAR_HEIGHT, 0xFF80FF20, newSettings
+			);
 		}
 	}
 }

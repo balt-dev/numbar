@@ -1,5 +1,7 @@
 package xyz.numbar.mixin.client;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -9,40 +11,24 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.ColorHelper;
 import org.joml.Vector2i;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import xyz.numbar.config.NumbarConfig;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import xyz.numbar.NumbarGUIHelper;
+import xyz.numbar.config.NumbarConfig;
 import xyz.numbar.config.TimerMode;
 
 
 @Mixin(DrawContext.class)
 public class DrawContextMixin {
-	private static ThreadLocal<TextRenderer> RENDERER = new ThreadLocal<>();
+	@Shadow @Final private MinecraftClient client;
 
-	@Inject(at = @At("HEAD"), method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V")
-	private void saveTextRenderer(TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, CallbackInfo ci) {
-		RENDERER.set(textRenderer);
-	}
-
-	@Inject(at = @At("RETURN"), method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V")
-	private void removeTextRenderer(TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, CallbackInfo ci) {
-        RENDERER.remove();
-	}
-
-
-
-
-	@Inject(at = @At("HEAD"), method = "drawItemBar(Lnet/minecraft/item/ItemStack;II)V", cancellable = true)
-	private void drawItemBar(ItemStack stack, int x, int y, CallbackInfo ci) {
-		if (!stack.isItemBarVisible()) {
-			return;
-		}
-
+	@ModifyExpressionValue(at = @At(value = "INVOKE", target = "Lnet/minecraft/item/ItemStack;isItemBarVisible()Z"), method = "drawItemInSlot(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V")
+	private boolean drawItemBar(boolean original, @Local(argsOnly = true) TextRenderer renderer, @Local(argsOnly = true) ItemStack stack, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int y) {
 		NumbarConfig conf = NumbarConfig.get();
-		if (conf.itemBarSettings.enabled) {
+		if (conf.itemBarSettings.enabled && original) {
 			// x and y are the top-left of the item in the GUI
 			String progress;
 			if (stack.getMaxDamage() != 0) {
@@ -62,30 +48,25 @@ public class DrawContextMixin {
             //noinspection DataFlowIssue
             NumbarGUIHelper.drawAnchoredText(
 					((DrawContext) (Object) this),
-					RENDERER.get(),
+					renderer,
 					Text.literal(progress),
 					x, y,16, 16,
-					ColorHelper.fullAlpha(stack.getItemBarColor()),
+					ColorHelper.Argb.fullAlpha(stack.getItemBarColor()),
 					conf.itemBarSettings
 			);
-			ci.cancel();
+			return false;
 		}
+		return original;
 	}
 
-	@Inject(at = @At("HEAD"), method = "drawCooldownProgress(Lnet/minecraft/item/ItemStack;II)V", cancellable = true)
-	private void drawCooldown(ItemStack stack, int x, int y, CallbackInfo ci) {
+	@ModifyVariable(at = @At("STORE"), method = "drawItemInSlot(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V")
+	private float drawCooldown(float f, @Local(argsOnly = true) TextRenderer renderer, @Local(argsOnly = true) ItemStack stack, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int y, @Local ClientPlayerEntity clientPlayerEntity) {
 
 		NumbarConfig conf = NumbarConfig.get();
-		if (conf.cooldownSettings.enabled) {
-			MinecraftClient client = MinecraftClient.getInstance();
-
-			ClientPlayerEntity clientPlayerEntity = client.player;
-			float f = clientPlayerEntity == null ? 0.0F : clientPlayerEntity.getItemCooldownManager().getCooldownProgress(stack, client.getRenderTickCounter().getTickProgress(true));
-			if (f <= 0.0) { return; }
-
+		if (conf.cooldownSettings.enabled && f > 0.0) {
 			// We estimate the cooldown in ticks using float stuff
-			float current = clientPlayerEntity.getItemCooldownManager().getCooldownProgress(stack, client.getRenderTickCounter().getTickProgress(true));
-			float next = clientPlayerEntity.getItemCooldownManager().getCooldownProgress(stack, client.getRenderTickCounter().getTickProgress(true) + 1f);
+			float current = clientPlayerEntity.getItemCooldownManager().getCooldownProgress(stack.getItem(), this.client.getRenderTickCounter().getTickDelta(true));
+			float next = clientPlayerEntity.getItemCooldownManager().getCooldownProgress(stack.getItem(), this.client.getRenderTickCounter().getTickDelta(true) + 1f);
 			float delta = next - current;
 
 			// Delta now contains how much the cooldown changes in one tick
@@ -99,14 +80,14 @@ public class DrawContextMixin {
 			//noinspection DataFlowIssue
 			NumbarGUIHelper.drawAnchoredText(
 					((DrawContext) (Object) this),
-					RENDERER.get(),
+					renderer,
 					Text.literal(progress),
 					x, y,300, 16, 16,
 					0x80FFFFFF,
 					conf.cooldownSettings.hackyCast()
 			);
-			ci.cancel();
 		}
+		return f;
 	}
 
 

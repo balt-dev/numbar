@@ -3,10 +3,9 @@
 	"package": "xyz.numbar.mixin.client",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"DrawContextMixin",
 		"BossbarMixin",
+		"DrawContextMixin",
 		"InGameHudMixin",
-		"BarMixin",
 		"PlayerListHudMixin"
 	],
 	"injectors": {
